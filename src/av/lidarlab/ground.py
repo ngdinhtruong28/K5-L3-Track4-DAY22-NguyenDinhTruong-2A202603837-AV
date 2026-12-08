@@ -108,8 +108,58 @@ def ransac_ground(xyz, iters: int = 100, dist: float = 0.15, seed=1, max_range: 
     Returns:
         dict ``{normal [a, b, c], d, inliers (count of best RANSAC plane), candidates (m), height (n,) float32}``.
     """
-    # TODO 2: write your code here (see README).
-    raise NotImplementedError("TODO 2")
+    p = np.asarray(xyz, dtype=np.float32).reshape(-1, 3)
+    pd = p.astype(np.float64)
+    near = np.flatnonzero(pd[:, 0] ** 2 + pd[:, 1] ** 2 <= max_range ** 2)
+    stride = max(1, len(near) // sample)
+    m = (len(near) + stride - 1) // stride
+    cand = pd[near[np.arange(m) * stride]] if m else np.zeros((0, 3), dtype=np.float64)
+
+    rng = np.random.default_rng(seed)
+    best = None
+    best_count = -1
+    if m >= 3:
+        for _ in range(iters):
+            i0, i1, i2 = rng.choice(m, size=3, replace=False)
+            p0, p1, p2 = cand[[i0, i1, i2]]
+            normal = np.cross(p1 - p0, p2 - p0)
+            length = np.linalg.norm(normal)
+            if length < 1e-9:
+                continue
+            normal /= length
+            if normal[2] < 0:
+                normal = -normal
+            if normal[2] < min_normal_z:
+                continue
+
+            d = -float(np.dot(normal, p0))
+            count = int(np.count_nonzero(np.abs(cand @ normal + d) <= dist))
+            if count > best_count:
+                best_count = count
+                best = (normal.copy(), d)
+
+    if best is None:
+        z0 = float(np.percentile(cand[:, 2], 5)) if m else 0.0
+        normal = np.array([0.0, 0.0, 1.0])
+        d = -z0
+        best_count = 0
+    else:
+        normal, d = best
+
+    inlier_mask = np.abs(cand @ normal + d) <= dist
+    if np.count_nonzero(inlier_mask) >= 3:
+        inliers = cand[inlier_mask]
+        design = np.column_stack((inliers[:, 0], inliers[:, 1], np.ones(len(inliers))))
+        p_slope, q_slope, intercept = np.linalg.lstsq(design, inliers[:, 2], rcond=None)[0]
+        length = math.sqrt(p_slope ** 2 + q_slope ** 2 + 1.0)
+        refit_normal = np.array([-p_slope, -q_slope, 1.0]) / length
+        if refit_normal[2] >= min_normal_z:
+            normal = refit_normal
+            d = -float(intercept / length)
+
+    height = (pd @ normal + d).astype(np.float32)
+    return {"normal": normal.tolist(), "d": float(d), "inliers": int(best_count),
+            "candidates": int(m), "height": height}
 
 
 def plane_z(g, x, y):

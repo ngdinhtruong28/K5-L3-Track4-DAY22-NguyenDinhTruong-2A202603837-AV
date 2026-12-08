@@ -13,6 +13,8 @@ is a heuristic monitor, not a safety certificate.
 """
 from __future__ import annotations
 
+import math
+
 NORMAL, DEGRADED, UNRELIABLE = "NORMAL", "DEGRADED", "UNRELIABLE"
 SIGNALS = ("point_retention", "ground_inlier_ratio", "fusion_match_rate")
 DEFAULT_THRESHOLDS = {"point_retention": {"degraded": 0.8, "unreliable": 0.5},
@@ -28,5 +30,18 @@ def reliability_flag(frame_stats, thresholds=None):
     Skip a signal that is missing or None. Any signal below its ``unreliable`` threshold -> UNRELIABLE;
     else any below its ``degraded`` threshold -> DEGRADED; else NORMAL.
     """
-    # Bonus C: write your code here (see README).
-    raise NotImplementedError("Bonus C")
+    thresholds = DEFAULT_THRESHOLDS if thresholds is None else thresholds
+    degraded = False
+    for signal in SIGNALS:
+        value = frame_stats.get(signal)
+        if value is None:
+            continue
+        value = float(value)
+        if not math.isfinite(value):
+            return UNRELIABLE
+        limits = thresholds[signal]
+        if value < limits["unreliable"]:
+            return UNRELIABLE
+        if value < limits["degraded"]:
+            degraded = True
+    return DEGRADED if degraded else NORMAL
